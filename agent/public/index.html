@@ -1,0 +1,326 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Agent Chat</title>
+<style>
+  :root {
+    --bg: #0b0d12;
+    --panel: #12151c;
+    --border: #242836;
+    --text: #e6e8ee;
+    --muted: #9aa1b2;
+    --accent: #5b8cff;
+    --bad: #ff6b6b;
+    --good: #3ecf8e;
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    background: var(--bg);
+    color: var(--text);
+    height: 100vh;
+    display: flex;
+    flex-direction: column;
+  }
+  header {
+    display: flex;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: 12px;
+    padding: 14px 20px;
+    border-bottom: 1px solid var(--border);
+  }
+  header h1 {
+    font-size: 16px;
+    margin: 0 0 2px;
+  }
+  header .status {
+    font-size: 12px;
+    color: var(--muted);
+    word-break: break-all;
+  }
+  header .status.bad { color: var(--bad); }
+  #settings-toggle {
+    background: transparent;
+    border: 1px solid var(--border);
+    color: var(--muted);
+    padding: 6px 12px;
+    white-space: nowrap;
+  }
+  #settings {
+    display: none;
+    border-bottom: 1px solid var(--border);
+    padding: 16px 20px;
+    background: var(--panel);
+  }
+  #settings.open { display: block; }
+  #settings form {
+    max-width: 560px;
+    display: grid;
+    gap: 10px;
+  }
+  #settings label {
+    font-size: 12px;
+    color: var(--muted);
+    display: grid;
+    gap: 4px;
+  }
+  #settings input {
+    background: var(--bg);
+    border: 1px solid var(--border);
+    border-radius: 6px;
+    padding: 8px 10px;
+    color: var(--text);
+    font-size: 13px;
+  }
+  #settings .row {
+    display: flex;
+    gap: 10px;
+    align-items: center;
+  }
+  #settings-save {
+    justify-self: start;
+  }
+  #settings-msg {
+    font-size: 12px;
+    color: var(--good);
+  }
+  #settings-msg.bad { color: var(--bad); }
+  #messages {
+    flex: 1;
+    overflow-y: auto;
+    padding: 20px;
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+    max-width: 720px;
+    width: 100%;
+    margin: 0 auto;
+  }
+  .bubble {
+    max-width: 75%;
+    padding: 10px 14px;
+    border-radius: 12px;
+    font-size: 14px;
+    line-height: 1.4;
+    white-space: pre-wrap;
+  }
+  .bubble.user {
+    align-self: flex-end;
+    background: var(--accent);
+    color: white;
+    border-bottom-right-radius: 2px;
+  }
+  .bubble.assistant {
+    align-self: flex-start;
+    background: var(--panel);
+    border: 1px solid var(--border);
+    border-bottom-left-radius: 2px;
+  }
+  .bubble.error {
+    align-self: flex-start;
+    background: rgba(255, 107, 107, 0.1);
+    border: 1px solid var(--bad);
+    color: var(--bad);
+  }
+  form#composer {
+    display: flex;
+    gap: 10px;
+    padding: 16px 20px;
+    border-top: 1px solid var(--border);
+    max-width: 720px;
+    width: 100%;
+    margin: 0 auto;
+  }
+  #input {
+    flex: 1;
+    background: var(--bg);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: 10px 12px;
+    color: var(--text);
+    font-size: 14px;
+  }
+  button {
+    background: var(--accent);
+    border: none;
+    color: white;
+    padding: 0 18px;
+    border-radius: 8px;
+    font-size: 14px;
+    cursor: pointer;
+  }
+  button:disabled { opacity: 0.5; cursor: default; }
+</style>
+</head>
+<body>
+  <header>
+    <div>
+      <h1>Agent Chat</h1>
+      <div class="status" id="status">Checking gateway configuration…</div>
+    </div>
+    <button id="settings-toggle" type="button">Settings</button>
+  </header>
+
+  <div id="settings">
+    <form id="settings-form">
+      <label>
+        Gateway Base URL
+        <input id="s-baseurl" type="text" placeholder="http://localhost:3000/api/gateway/<access-key-id>/v1" />
+      </label>
+      <label>
+        Secret
+        <input id="s-secret" type="password" placeholder="Paste a new secret, or leave blank to keep the current one" />
+      </label>
+      <label>
+        Model
+        <input id="s-model" type="text" placeholder="gpt-4o-mini" />
+      </label>
+      <div class="row">
+        <button id="settings-save" type="submit">Save</button>
+        <span id="settings-msg"></span>
+      </div>
+    </form>
+  </div>
+
+  <div id="messages"></div>
+
+  <form id="composer">
+    <input id="input" type="text" placeholder="Type a message…" autocomplete="off" />
+    <button id="send" type="submit">Send</button>
+  </form>
+
+  <script>
+    const messagesEl = document.getElementById("messages");
+    const statusEl = document.getElementById("status");
+    const form = document.getElementById("composer");
+    const input = document.getElementById("input");
+    const sendBtn = document.getElementById("send");
+
+    const settingsPanel = document.getElementById("settings");
+    const settingsToggle = document.getElementById("settings-toggle");
+    const settingsForm = document.getElementById("settings-form");
+    const settingsMsg = document.getElementById("settings-msg");
+    const baseUrlInput = document.getElementById("s-baseurl");
+    const secretInput = document.getElementById("s-secret");
+    const modelInput = document.getElementById("s-model");
+
+    const history = [{ role: "system", content: "You are a helpful assistant." }];
+    let configured = false;
+
+    function addBubble(role, text) {
+      const div = document.createElement("div");
+      div.className = `bubble ${role}`;
+      div.textContent = text;
+      messagesEl.appendChild(div);
+      messagesEl.scrollTop = messagesEl.scrollHeight;
+      return div;
+    }
+
+    function applyStatus(data) {
+      configured = data.configured;
+      baseUrlInput.value = data.baseURL ?? "";
+      modelInput.value = data.model ?? "";
+      secretInput.placeholder = data.secretLast4
+        ? `Currently ending in …${data.secretLast4} — leave blank to keep it`
+        : "Paste the secret issued by poc-web";
+
+      if (configured) {
+        statusEl.textContent = `Talking through the gateway at ${data.baseURL} (model: ${data.model})`;
+        statusEl.classList.remove("bad");
+        input.disabled = false;
+        sendBtn.disabled = false;
+      } else {
+        statusEl.textContent = "Not configured — open Settings and paste the Base URL + Secret from poc-web.";
+        statusEl.classList.add("bad");
+        input.disabled = true;
+        sendBtn.disabled = true;
+        settingsPanel.classList.add("open");
+      }
+    }
+
+    async function loadStatus() {
+      try {
+        const res = await fetch("/api/status");
+        applyStatus(await res.json());
+      } catch {
+        statusEl.textContent = "Could not reach the agent server.";
+        statusEl.classList.add("bad");
+      }
+    }
+
+    settingsToggle.addEventListener("click", () => {
+      settingsPanel.classList.toggle("open");
+    });
+
+    settingsForm.addEventListener("submit", async (e) => {
+      e.preventDefault();
+      settingsMsg.textContent = "Saving…";
+      settingsMsg.classList.remove("bad");
+
+      try {
+        const res = await fetch("/api/config", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            baseURL: baseUrlInput.value.trim(),
+            secret: secretInput.value.trim(),
+            model: modelInput.value.trim(),
+          }),
+        });
+        const data = await res.json();
+        if (!res.ok) {
+          settingsMsg.textContent = data.error ?? "Failed to save";
+          settingsMsg.classList.add("bad");
+          return;
+        }
+        secretInput.value = "";
+        applyStatus(data);
+        settingsMsg.textContent = "Saved.";
+        if (data.configured) {
+          setTimeout(() => settingsPanel.classList.remove("open"), 600);
+        }
+      } catch (err) {
+        settingsMsg.textContent = String(err);
+        settingsMsg.classList.add("bad");
+      }
+    });
+
+    form.addEventListener("submit", async (e) => {
+      e.preventDefault();
+      const text = input.value.trim();
+      if (!text || !configured) return;
+
+      input.value = "";
+      sendBtn.disabled = true;
+      addBubble("user", text);
+      history.push({ role: "user", content: text });
+
+      try {
+        const res = await fetch("/api/chat", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ messages: history }),
+        });
+        const data = await res.json();
+        if (!res.ok) {
+          addBubble("error", data.error ?? "Request failed");
+        } else {
+          addBubble("assistant", data.reply);
+          history.push({ role: "assistant", content: data.reply });
+        }
+      } catch (err) {
+        addBubble("error", String(err));
+      } finally {
+        sendBtn.disabled = false;
+        input.focus();
+      }
+    });
+
+    loadStatus();
+  </script>
+</body>
+</html>

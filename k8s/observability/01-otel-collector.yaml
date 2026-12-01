@@ -1,0 +1,113 @@
+# Copy of ../../observability/otel-collector-config.yaml. If that file
+# changes, regenerate this ConfigMap's data block to match.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: otel-collector-config
+  namespace: observability
+data:
+  otel-collector-config.yaml: |
+    receivers:
+      otlp:
+        protocols:
+          http:
+            endpoint: 0.0.0.0:4318
+          grpc:
+            endpoint: 0.0.0.0:4317
+
+    processors:
+      batch: {}
+
+    extensions:
+      # Lets the collector itself hold the Langfuse basic-auth credentials,
+      # so the app never needs to know them — it only ever talks to this
+      # collector over plain OTLP.
+      basicauth/langfuse:
+        client_auth:
+          username: ${env:LANGFUSE_PUBLIC_KEY}
+          password: ${env:LANGFUSE_SECRET_KEY}
+
+    exporters:
+      # Traces: forwarded to Langfuse Cloud for LLM-call/prompt inspection.
+      otlphttp/langfuse:
+        endpoint: ${env:LANGFUSE_OTLP_ENDPOINT}
+        auth:
+          authenticator: basicauth/langfuse
+
+      # Metrics: exposed for Prometheus to scrape, for Grafana dashboards/alerting.
+      prometheus:
+        endpoint: 0.0.0.0:8889
+
+      debug:
+        verbosity: basic
+
+    service:
+      extensions: [basicauth/langfuse]
+      pipelines:
+        traces:
+          receivers: [otlp]
+          processors: [batch]
+          exporters: [otlphttp/langfuse, debug]
+        metrics:
+          receivers: [otlp]
+          processors: [batch]
+          exporters: [prometheus, debug]
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: otel-collector
+  namespace: observability
+  labels:
+    app: otel-collector
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: otel-collector
+  template:
+    metadata:
+      labels:
+        app: otel-collector
+    spec:
+      containers:
+        - name: otel-collector
+          image: otel/opentelemetry-collector-contrib:0.111.0
+          args: ["--config=/etc/otel-collector-config.yaml"]
+          envFrom:
+            - secretRef:
+                name: observability-secrets
+          ports:
+            - containerPort: 4317
+              name: otlp-grpc
+            - containerPort: 4318
+              name: otlp-http
+            - containerPort: 8889
+              name: prom-metrics
+          volumeMounts:
+            - name: config
+              mountPath: /etc/otel-collector-config.yaml
+              subPath: otel-collector-config.yaml
+      volumes:
+        - name: config
+          configMap:
+            name: otel-collector-config
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: otel-collector
+  namespace: observability
+spec:
+  selector:
+    app: otel-collector
+  ports:
+    - name: otlp-grpc
+      port: 4317
+      targetPort: 4317
+    - name: otlp-http
+      port: 4318
+      targetPort: 4318
+    - name: prom-metrics
+      port: 8889
+      targetPort: 8889

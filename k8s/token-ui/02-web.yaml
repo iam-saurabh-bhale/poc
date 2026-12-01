@@ -1,0 +1,58 @@
+# Non-secret config. OTEL_EXPORTER_OTLP_ENDPOINT crosses into the
+# observability namespace via its Service's cluster-DNS name.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: token-ui-config
+  namespace: token-ui
+data:
+  OTEL_EXPORTER_OTLP_ENDPOINT: "http://otel-collector.observability.svc.cluster.local:4318"
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: web
+  namespace: token-ui
+  labels:
+    app: web
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: web
+  template:
+    metadata:
+      labels:
+        app: web
+    spec:
+      containers:
+        - name: web
+          # Build from ../../token-ui and load into your cluster — see
+          # k8s/README.md. No public registry is assumed.
+          image: poc-web:local
+          imagePullPolicy: IfNotPresent
+          envFrom:
+            - configMapRef:
+                name: token-ui-config
+            - secretRef:
+                name: token-ui-secrets
+          ports:
+            - containerPort: 3000
+          readinessProbe:
+            httpGet:
+              path: /api/dashboard
+              port: 3000
+            initialDelaySeconds: 10
+            periodSeconds: 10
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: web
+  namespace: token-ui
+spec:
+  selector:
+    app: web
+  ports:
+    - port: 3000
+      targetPort: 3000

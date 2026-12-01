@@ -1,0 +1,95 @@
+services:
+  db:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: agentobs
+      POSTGRES_PASSWORD: agentobs
+      POSTGRES_DB: agentobs
+    ports:
+      - "5432:5432"
+    volumes:
+      - db_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U agentobs"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  web:
+    build: ./token-ui
+    restart: unless-stopped
+    depends_on:
+      db:
+        condition: service_healthy
+      otel-collector:
+        condition: service_started
+    environment:
+      DATABASE_URL: postgresql://agentobs:agentobs@db:5432/agentobs
+      ENCRYPTION_KEY: ${ENCRYPTION_KEY}
+      OTEL_EXPORTER_OTLP_ENDPOINT: http://otel-collector:4318
+    ports:
+      - "3000:3000"
+
+  # Fans telemetry out to Langfuse Cloud (traces) and Prometheus (metrics).
+  # The app only ever talks to this collector — it never holds Langfuse's keys.
+  otel-collector:
+    image: otel/opentelemetry-collector-contrib:0.111.0
+    restart: unless-stopped
+    command: ["--config=/etc/otel-collector-config.yaml"]
+    volumes:
+      - ./observability/otel-collector-config.yaml:/etc/otel-collector-config.yaml:ro
+    environment:
+      LANGFUSE_PUBLIC_KEY: ${LANGFUSE_PUBLIC_KEY:-}
+      LANGFUSE_SECRET_KEY: ${LANGFUSE_SECRET_KEY:-}
+      LANGFUSE_OTLP_ENDPOINT: ${LANGFUSE_OTLP_ENDPOINT:-https://cloud.langfuse.com/api/public/otel}
+    ports:
+      - "4318:4318"
+
+  prometheus:
+    image: prom/prometheus:v2.55.1
+    restart: unless-stopped
+    volumes:
+      - ./observability/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+    depends_on:
+      - otel-collector
+    ports:
+      - "9090:9090"
+
+  grafana:
+    image: grafana/grafana:11.3.0
+    restart: unless-stopped
+    environment:
+      GF_AUTH_ANONYMOUS_ENABLED: "true"
+      GF_AUTH_ANONYMOUS_ORG_ROLE: "Admin"
+      GF_SECURITY_ADMIN_PASSWORD: admin
+    volumes:
+      - ./observability/grafana/provisioning:/etc/grafana/provisioning:ro
+      - ./observability/grafana/dashboards:/var/lib/grafana/dashboards:ro
+    depends_on:
+      - prometheus
+    ports:
+      - "3001:3000"
+
+  # Example chatbot client (see agent/README.md): a stock OpenAI SDK
+  # client, with a small web chat UI, pointed at poc-web's gateway
+  # instead of a real provider. Needs agent/.env filled in with an
+  # issued access key first (its own README covers that) — the service
+  # still starts without it, it just can't send chats until then.
+  agent:
+    build: ./agent
+    restart: unless-stopped
+    env_file:
+      - path: ./agent/.env
+        required: false
+    volumes:
+      # Settings saved from the page's Settings panel land here, so they
+      # survive a container restart/recreate instead of resetting to .env.
+      - ./agent/data:/app/data
+    ports:
+      - "3300:3300"
+    depends_on:
+      - web
+
+volumes:
+  db_data:

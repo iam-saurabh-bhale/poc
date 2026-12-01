@@ -1,0 +1,95 @@
+import { metrics, trace } from "@opentelemetry/api";
+import { OTLPTraceExporter } from "@opentelemetry/exporter-trace-otlp-http";
+import { OTLPMetricExporter } from "@opentelemetry/exporter-metrics-otlp-http";
+import { resourceFromAttributes } from "@opentelemetry/resources";
+import { ATTR_SERVICE_NAME } from "@opentelemetry/semantic-conventions";
+import { NodeTracerProvider, BatchSpanProcessor } from "@opentelemetry/sdk-trace-node";
+import { MeterProvider, PeriodicExportingMetricReader } from "@opentelemetry/sdk-metrics";
+
+// Every gateway call is both a trace (for Langfuse-style call/prompt
+// inspection) and a set of metrics (for Grafana-style dashboards and
+// alerting). Both are emitted as OTLP to a local Collector, which fans
+// them out — see otel-collector-config.yaml. This module is the only
+// place that touches the OTel SDK directly.
+
+const OTLP_ENDPOINT = process.env.OTEL_EXPORTER_OTLP_ENDPOINT ?? "http://localhost:4318";
+
+const resource = resourceFromAttributes({
+  [ATTR_SERVICE_NAME]: "agent-observability-gateway",
+});
+
+let initialized = false;
+
+function ensureInitialized() {
+  if (initialized) return;
+  initialized = true;
+
+  const tracerProvider = new NodeTracerProvider({
+    resource,
+    spanProcessors: [new BatchSpanProcessor(new OTLPTraceExporter({ url: `${OTLP_ENDPOINT}/v1/traces` }))],
+  });
+  tracerProvider.register();
+
+  const meterProvider = new MeterProvider({
+    resource,
+    readers: [
+      new PeriodicExportingMetricReader({
+        exporter: new OTLPMetricExporter({ url: `${OTLP_ENDPOINT}/v1/metrics` }),
+        exportIntervalMillis: 10_000,
+      }),
+    ],
+  });
+  metrics.setGlobalMeterProvider(meterProvider);
+}
+
+ensureInitialized();
+
+export const gatewayTracer = trace.getTracer("agent-observability-gateway");
+const meter = metrics.getMeter("agent-observability-gateway");
+
+const callsTotal = meter.createCounter("gateway_calls_total", {
+  description: "Proxied calls handled by the gateway",
+});
+const latencyHistogram = meter.createHistogram("gateway_call_latency", {
+  description: "Latency of proxied calls, in milliseconds",
+  unit: "ms",
+});
+const tokensTotal = meter.createCounter("gateway_call_tokens_total", {
+  description: "Tokens consumed through the gateway",
+});
+const costTotal = meter.createCounter("gateway_call_cost_usd_total", {
+  description: "Estimated $ cost of calls through the gateway",
+});
+const errorsTotal = meter.createCounter("gateway_call_errors_total", {
+  description: "Proxied calls that ended in an error",
+});
+const authFailuresTotal = meter.createCounter("gateway_auth_failures_total", {
+  description: "Requests rejected for a bad or revoked access key secret",
+});
+
+export function recordGatewayCallMetrics(args: {
+  owner: string;
+  provider: string;
+  status: "ok" | "error";
+  latencyMs: number;
+  inputTokens?: number;
+  outputTokens?: number;
+  costUsd?: number;
+  errorCode?: string;
+}) {
+  const attributes = { owner: args.owner, provider: args.provider, status: args.status };
+
+  callsTotal.add(1, attributes);
+  latencyHistogram.record(args.latencyMs, attributes);
+
+  const tokens = (args.inputTokens ?? 0) + (args.outputTokens ?? 0);
+  if (tokens > 0) tokensTotal.add(tokens, attributes);
+  if (args.costUsd != null) costTotal.add(args.costUsd, attributes);
+  if (args.status === "error") {
+    errorsTotal.add(1, { ...attributes, error_code: args.errorCode ?? "unknown" });
+  }
+}
+
+export function recordAuthFailure(args: { owner: string; provider: string; reason: "bad_secret" | "revoked" }) {
+  authFailuresTotal.add(1, { owner: args.owner, provider: args.provider, reason: args.reason });
+}

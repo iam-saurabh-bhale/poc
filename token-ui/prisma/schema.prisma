@@ -1,0 +1,152 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+enum Provider {
+  openai
+  gemini
+}
+
+enum AccessKeyStatus {
+  active
+  revoked
+}
+
+enum CallStatus {
+  ok
+  error
+}
+
+enum RuleType {
+  token_consumption // Token consumption: more than N tokens/hour
+  daily_token_limit // Daily token limit: usage exceeds X% of daily quota
+  api_cost // API cost: daily spend exceeds $X
+  input_token_spike // Input tokens: sudden increase in prompt tokens
+  output_token_spike // Output tokens: abnormally high response tokens
+  rate_limit_429 // Rate limits: HTTP 429 errors increase
+  context_window // Context window: prompt approaches model's context limit
+  model_usage_anomaly // Model usage: one model consumes unusually high tokens
+  budget_forecast // Budget forecast: predicted monthly spend exceeds budget
+  agent_loop // Agent loops: AI agent repeatedly consumes tokens (call-rate spike)
+}
+
+enum RuleStatus {
+  active
+  paused
+}
+
+enum AlertStatus {
+  open
+  resolved
+}
+
+// An admin-saved real AI provider token. The plaintext value is never
+// returned once saved: only `last4` is shown in the UI, and a lost or
+// compromised credential is replaced (regenerated), not revealed.
+model Credential {
+  id         String     @id @default(cuid())
+  name       String
+  provider   Provider
+  ciphertext String
+  iv         String
+  authTag    String
+  last4      String
+  createdAt  DateTime   @default(now())
+  accessKeys AccessKey[]
+}
+
+// What's actually issued to an engineer/team/agent: a URL (built from
+// the id) plus a secret. Only `secretHash` is stored; the plaintext
+// secret is shown exactly once, at creation.
+model AccessKey {
+  id           String          @id @default(cuid())
+  credentialId String
+  credential   Credential      @relation(fields: [credentialId], references: [id])
+  owner        String
+  secretHash   String
+  last4        String
+  status       AccessKeyStatus @default(active)
+  dailyCapUsd  Float?
+  rpmCap       Int?
+  createdAt    DateTime        @default(now())
+  calls        Call[]
+  metrics      Metric[]
+  rules        Rule[]
+
+  @@index([status])
+}
+
+// One proxied request/response captured by the gateway.
+model Call {
+  id            String     @id @default(cuid())
+  accessKeyId   String
+  accessKey     AccessKey  @relation(fields: [accessKeyId], references: [id])
+  method        String
+  endpoint      String
+  model         String?
+  status        CallStatus
+  statusCode    Int
+  latencyMs     Int
+  inputTokens   Int?
+  outputTokens  Int?
+  costUsd       Float?
+  errorCode     String?
+  createdAt     DateTime   @default(now())
+
+  @@index([accessKeyId, createdAt])
+}
+
+// An aggregated timeseries value, written alongside each Call so the
+// dashboard and (later) the rules engine can query one shape.
+model Metric {
+  id          String    @id @default(cuid())
+  accessKeyId String
+  accessKey   AccessKey @relation(fields: [accessKeyId], references: [id])
+  name        String // "tokens" | "cost_usd" | "latency_ms" | "error"
+  value       Float
+  timestamp   DateTime  @default(now())
+
+  @@index([accessKeyId, name, timestamp])
+}
+
+// A monitoring rule a non-technical owner configured via the form-based
+// rule builder. `config` holds the type-specific thresholds (shape
+// documented per type in src/lib/rules.ts) so one table covers all ten
+// alert kinds without a column per shape.
+model Rule {
+  id          String     @id @default(cuid())
+  type        RuleType
+  // Null = applies account-wide, across every access key.
+  accessKeyId String?
+  accessKey   AccessKey? @relation(fields: [accessKeyId], references: [id])
+  config      Json
+  // Posted a JSON payload on each alert open/update/resolve, in addition
+  // to the server log, if set (e.g. a Slack incoming-webhook URL).
+  webhookUrl  String?
+  status      RuleStatus @default(active)
+  createdAt   DateTime   @default(now())
+  alerts      Alert[]
+
+  @@index([status])
+}
+
+// A rule firing. While one stays open, repeat breaches update it rather
+// than creating duplicates; it's auto-resolved once the condition clears.
+model Alert {
+  id          String      @id @default(cuid())
+  ruleId      String
+  rule        Rule        @relation(fields: [ruleId], references: [id], onDelete: Cascade)
+  value       Float
+  message     String
+  status      AlertStatus @default(open)
+  triggeredAt DateTime    @default(now())
+  updatedAt   DateTime    @updatedAt
+  resolvedAt  DateTime?
+
+  @@index([ruleId, status])
+}
