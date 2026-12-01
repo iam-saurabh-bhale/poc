@@ -77,8 +77,11 @@ lines.)
 
 ## 4. Reach it
 
-Nothing is exposed outside the cluster on purpose (no assumptions about your Ingress/LoadBalancer
-setup) — port-forward instead:
+`web` and `agent` are `NodePort` Services (30000 and 30001) — reachable at
+`http://<any-node-IP>:30000` / `:30001`, if your nodes are network-reachable and their security
+group allows that port. `grafana` and `prometheus` are still plain `ClusterIP` (no assumption
+you want those exposed) — use port-forward for those, or for `web`/`agent` too if you'd rather
+not open a NodePort:
 
 ```bash
 kubectl port-forward -n token-ui svc/web 3000:3000
@@ -89,6 +92,8 @@ kubectl port-forward -n observability svc/prometheus 9090:9090
 
 Then: http://localhost:3000 (app), http://localhost:3300 (agent chat), http://localhost:3001
 (Grafana), http://localhost:9090 (Prometheus) — same URLs as the Docker Compose setup.
+
+To find a node's IP for the NodePort route: `kubectl get nodes -o wide`.
 
 ## Notes
 

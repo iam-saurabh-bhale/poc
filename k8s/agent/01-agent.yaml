@@ -56,8 +56,10 @@ metadata:
   name: agent
   namespace: agent
 spec:
+  type: NodePort
   selector:
     app: agent
   ports:
     - port: 3300
       targetPort: 3300
+      nodePort: 30001

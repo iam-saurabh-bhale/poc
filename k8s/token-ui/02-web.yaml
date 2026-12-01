@@ -50,8 +50,10 @@ metadata:
   name: web
   namespace: token-ui
 spec:
+  type: NodePort
   selector:
     app: web
   ports:
     - port: 3000
       targetPort: 3000
+      nodePort: 30000
