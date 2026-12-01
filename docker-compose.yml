@@ -28,6 +28,9 @@ services:
       DATABASE_URL: postgresql://agentobs:agentobs@db:5432/agentobs
       ENCRYPTION_KEY: ${ENCRYPTION_KEY}
       OTEL_EXPORTER_OTLP_ENDPOINT: http://otel-collector:4318
+      # Org-wide default webhook for new alert Rules that don't set their
+      # own (e.g. a Slack incoming-webhook URL) — optional.
+      SLACK_WEBHOOK_URL: ${SLACK_WEBHOOK_URL:-}
     ports:
       - "3000:3000"
 

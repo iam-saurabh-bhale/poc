@@ -114,6 +114,23 @@ everything else (the gateway, the Dashboard, Alerts, Prometheus/Grafana) keeps w
 *(A real AI provider token — OpenAI/Gemini — is a separate thing, managed in `/credentials`, not
 here; see [ARCHITECTURE.md](ARCHITECTURE.md) for that flow.)*
 
+## Where to update the Slack (or other) alert webhook
+
+Two levels, either or both:
+
+- **Per rule** (works everywhere, no restart): open `/alerts`, create or edit a rule, and paste
+  the webhook URL into its own "Notify via webhook" field. That rule uses only this one.
+- **Org-wide default** (used by any rule that leaves its own webhook blank) — the
+  `SLACK_WEBHOOK_URL` env var on `token-ui`:
+  - **Docker Compose:** set `SLACK_WEBHOOK_URL` in the repo root's `.env`, then
+    `docker compose up -d web` to recreate it with the new value.
+  - **Kubernetes:** run `k8s/scripts/configure-env.sh` — it prompts for it (showing what's
+    already set) alongside the other `token-ui` values, and offers to roll out a restart of
+    `web` for you. It lands in the `token-ui-secrets` Secret.
+
+Any webhook URL that accepts a JSON POST works, not just Slack's incoming-webhook format — the
+payload is `{"text": "...", "ruleId": "...", "type": "...", "kind": "opened"|"resolved"}`.
+
 ## Run it
 
 ```bash
