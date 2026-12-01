@@ -13,10 +13,28 @@ and [token-ui/](../token-ui/):
 Cross-namespace calls go through each Service's cluster-DNS name, e.g. `web` reaches the
 collector at `otel-collector.observability.svc.cluster.local:4318`.
 
-## 1. Build and load the images
+## 1. Build and push the images
 
-No registry is assumed — `web` and `agent` build from this repo and need loading into whatever
-cluster you're using before their Deployments can start:
+The manifests point at ECR, in the same account/region as the EKS cluster this was built
+against (`652053589787.dkr.ecr.ap-south-1.amazonaws.com`). To rebuild and repush after a code
+change:
+
+```bash
+REGION=ap-south-1
+REGISTRY=652053589787.dkr.ecr.ap-south-1.amazonaws.com
+
+docker build -t "$REGISTRY/poc-web:latest" ../token-ui
+docker build -t "$REGISTRY/poc-agent:latest" ../agent
+
+aws ecr get-login-password --region "$REGION" | docker login --username AWS --password-stdin "$REGISTRY"
+docker push "$REGISTRY/poc-web:latest"
+docker push "$REGISTRY/poc-agent:latest"
+```
+
+An EKS node's own IAM role can already pull from ECR in the same account — no image-pull Secret
+needed. Pointed at a different cluster/account instead, either repoint the two `image:` fields
+in `token-ui/02-web.yaml` and `agent/01-agent.yaml` at your own registry, or skip a registry
+entirely and load the images straight into a local cluster:
 
 ```bash
 docker build -t poc-web:local ../token-ui
@@ -24,10 +42,8 @@ docker build -t poc-agent:local ../agent
 
 # kind:
 kind load docker-image poc-web:local poc-agent:local
-
 # minikube:
-minikube image load poc-web:local
-minikube image load poc-agent:local
+minikube image load poc-web:local && minikube image load poc-agent:local
 ```
 
 (Postgres, the Collector, Prometheus, and Grafana all pull their public images directly — nothing
