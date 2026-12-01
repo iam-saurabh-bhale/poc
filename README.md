@@ -58,6 +58,16 @@ flowchart TB
    every 30s, opening/updating/resolving one Alert per rule and POSTing to its webhook (e.g.
    Slack) on open/resolve.
 
+**Does an engineer's agent talk to the AI provider directly, or through our URL?** Always through
+our URL — never directly, and it has no way to. It's only ever handed the issued gateway URL +
+secret (step 2), never the real provider token, which lives encrypted in Postgres and is only
+ever decrypted server-side, in memory, for the instant it takes the gateway to attach it to the
+outbound request in step 4. The agent can't skip the gateway even if it wanted to: it simply
+doesn't have anything to call the provider with. From the agent's point of view a call looks
+identical to calling the provider directly — same request/response shape, same SDK, just a
+different `baseURL` — so this holds for `agent/`'s example chatbot and for any other client
+pointed at an issued key.
+
 ## What's used for which kind of monitoring
 
 | Tool | What it's for | Reads from |
