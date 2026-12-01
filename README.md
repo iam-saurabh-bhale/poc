@@ -8,17 +8,101 @@ configure alerts on any of that from a form.
 Four folders, one per concern:
 
 - **[token-ui/](token-ui/)** — the admin UI (Next.js + Postgres): save provider Credentials,
-  issue/revoke Access Keys, and the gateway/proxy + dashboard itself.
+  issue/revoke Access Keys, the gateway/proxy, the dashboard, and the alert rule builder.
 - **[agent/](agent/)** — an example client: a chatbot that talks through the gateway instead of
   a real provider, proving the "just a different URL + key" pitch.
 - **[observability/](observability/)** — the OpenTelemetry Collector, Prometheus, and Grafana
   config that call-level telemetry fans out to.
 - **[k8s/](k8s/)** — Kubernetes manifests for the same three components, one namespace each.
 
-Call-level observability is emitted as OpenTelemetry (from token-ui) and fans out to:
+## Architecture
 
-- **Langfuse Cloud** — traces, for prompt/response-level call inspection
-- **Prometheus + Grafana** — metrics, for dashboards and alerting
+```mermaid
+flowchart TB
+    Admin(["Admin"]) -->|"1 saves real token"| Vault[("Credential Vault<br/>encrypted at rest")]
+    Admin -->|"2 issues URL + secret"| AK["Access Key"]
+    AK -.->|"handed to"| EngAgent["Engineer's Agent<br/>(agent/)"]
+
+    EngAgent -->|"3 calls issued URL + secret"| GW{{"Gateway / Proxy<br/>(token-ui)"}}
+    Vault -->|"resolves key to real token"| GW
+    GW -->|"4 forwards request"| Provider[("AI Provider<br/>OpenAI / Gemini")]
+    Provider -->|"response"| GW
+    GW -->|"response, unchanged"| EngAgent
+
+    GW -->|"5 logs latency / tokens / cost / errors"| DB[("Postgres")]
+    DB --> Dash["Dashboard"]
+    DB --> RulesEngine["Rules Engine<br/>(30s loop)"]
+    RulesEngine -->|"opens / updates / resolves"| AlertsUI["Alerts"]
+    AlertsUI -.->|"webhook on open/resolve"| Slack[/"Slack, or any webhook"/]
+
+    GW -->|"OTel traces + metrics"| Collector["OTel Collector<br/>(observability/)"]
+    Collector -->|"traces"| Langfuse[("Langfuse Cloud")]
+    Collector -->|"metrics"| Prom[("Prometheus")]
+    Prom --> Grafana["Grafana Dashboards"]
+```
+
+**Flow, for one call:**
+
+1. An admin saves a real provider token once, in `/credentials` — it's encrypted at rest and
+   never shown in full again.
+2. The admin issues an Access Key in `/access-keys` — a URL + secret, shown in full exactly once.
+3. The engineer's agent (or the example one in `agent/`) calls that URL with that secret — same
+   shape as calling the provider directly, so no SDK code changes, only the `baseURL`/`apiKey`.
+4. The gateway authenticates the secret, resolves it to the real Credential, and forwards the
+   request to the actual provider, returning the response unchanged.
+5. On every call, the gateway writes a `Call` + `Metric` row to Postgres (latency, tokens, cost,
+   status) **and** emits an OpenTelemetry span + metrics to the Collector.
+6. The Collector fans that out: traces to **Langfuse Cloud**, metrics to **Prometheus** (scraped
+   by **Grafana**).
+7. A background loop in `token-ui` re-evaluates every active alert Rule against the Postgres data
+   every 30s, opening/updating/resolving one Alert per rule and POSTing to its webhook (e.g.
+   Slack) on open/resolve.
+
+## What's used for which kind of monitoring
+
+| Tool | What it's for | Reads from |
+|---|---|---|
+| **Dashboard** (`token-ui` `/`) | The business view: calls, latency, tokens, cost, errors — per access key/owner, last 24h | Postgres (`Call`, `Metric`) |
+| **Alerts** (`token-ui` `/alerts`) | Threshold/anomaly alerting on that same data — the 10 rule types in [ARCHITECTURE.md](ARCHITECTURE.md) | Postgres, via the rules engine |
+| **Langfuse Cloud** | Prompt/response-level call inspection — drilling into one specific call's trace | OTel traces, via the Collector |
+| **Prometheus + Grafana** | Ops-style dashboards and ad-hoc PromQL — rates, percentiles, time series across all calls | OTel metrics, via the Collector |
+
+The Dashboard/Alerts path and the Prometheus/Grafana path are two independent views of the same
+underlying calls — one is built into `token-ui` and needs no setup, the other needs the
+`observability/` stack running. Langfuse is the only one of the four that needs its own
+account/keys (below); the rest work out of the box.
+
+## Where Langfuse is used, and how to update its keys
+
+Langfuse only ever sees **traces** (one per gateway call, for prompt/response inspection) — never
+metrics, and never a real provider token. The call path is:
+
+```
+token-ui (web) --OTLP--> otel-collector --OTLP, Basic Auth--> Langfuse Cloud
+```
+
+`token-ui` just emits plain OTLP to the Collector (`token-ui/src/lib/telemetry.ts`). The Collector
+is the only thing that ever holds the Langfuse keys — it authenticates to Langfuse itself, via
+the `basicauth/langfuse` extension in `observability/otel-collector-config.yaml`. This is why
+rotating a Langfuse key never touches `token-ui` at all, only the Collector.
+
+**To update `LANGFUSE_PUBLIC_KEY` / `LANGFUSE_SECRET_KEY` (and `LANGFUSE_OTLP_ENDPOINT` if your
+project is in a different region):**
+
+- Get them from Langfuse: Project Settings → API Keys (the two keys), and Project Settings →
+  Integrations → OpenTelemetry (the exact OTLP host — US vs EU Langfuse Cloud differ).
+- **Docker Compose:** edit the three `LANGFUSE_*` lines in the repo root's `.env`, then
+  `docker compose up -d otel-collector` to recreate it with the new values (a plain `restart`
+  reuses the old ones — `up -d` is what picks up an edited `.env`).
+- **Kubernetes:** run `k8s/scripts/configure-env.sh` — it prompts for all three (showing what's
+  already set) and offers to roll out a restart of `otel-collector` for you. They land in the
+  `observability-secrets` Secret in the `observability` namespace.
+
+Leaving them blank is fine — the Collector just logs a 401 trying to export traces, while
+everything else (the gateway, the Dashboard, Alerts, Prometheus/Grafana) keeps working.
+
+*(A real AI provider token — OpenAI/Gemini — is a separate thing, managed in `/credentials`, not
+here; see [ARCHITECTURE.md](ARCHITECTURE.md) for that flow.)*
 
 ## Run it
 
@@ -53,7 +137,8 @@ dashboard, and the Grafana metrics — works regardless.
 See [k8s/](k8s/) — the same three components as separate namespaces (`token-ui`, `observability`,
 `agent`), plus a `./scripts/configure-env.sh` that interactively sets up the Secrets/ConfigMaps
 (encryption key, Postgres password, Langfuse keys, Slack webhook, Grafana admin password) and is
-safe to re-run any time you need to rotate one.
+safe to re-run any time you need to rotate one. `web`, `agent`, `grafana`, and `prometheus` are
+all `NodePort` Services there (30000–30003).
 
 ## Local dev (outside Docker)
 
@@ -69,19 +154,21 @@ npm run dev
 
 ## Layout
 
-- `token-ui/src/app` — pages (dashboard, credentials, access keys) and API routes
+- `token-ui/src/app` — pages (dashboard, credentials, access keys, alerts) and API routes
 - `token-ui/src/app/api/gateway/[accessKeyId]/[...path]` — the proxy itself
 - `token-ui/src/lib/crypto.ts` — credential encryption, secret hashing
 - `token-ui/src/lib/providers.ts` — OpenAI/Gemini adapters (auth shape, usage/cost extraction)
-- `token-ui/src/lib/telemetry.ts` — OpenTelemetry spans/metrics for every proxied call
+- `token-ui/src/lib/telemetry.ts` — OpenTelemetry spans/metrics for every proxied call (emitted
+  to the Collector; see "Where Langfuse is used" above)
 - `token-ui/src/lib/rules.ts` — the rules engine: evaluates every active Rule, opens/updates/
   resolves its one Alert
 - `token-ui/src/lib/ruleTypes.ts` — the 10 alert types' labels, example conditions, config
   fields, and defaults (shared by the engine and the `/alerts` form)
 - `token-ui/src/instrumentation.ts` — starts the rules engine's 30s evaluation loop on boot
 - `token-ui/prisma/schema.prisma` — Credential, AccessKey, Call, Metric, Rule, Alert
-- `observability/otel-collector-config.yaml`, `observability/prometheus.yml`,
-  `observability/grafana/` — the metrics/traces fan-out
+- `observability/otel-collector-config.yaml` — the Collector's own config, including the
+  `basicauth/langfuse` extension that holds the Langfuse keys
+- `observability/prometheus.yml`, `observability/grafana/` — the metrics side of the fan-out
 - `agent/` — the example chatbot (see its own README)
 
 ## Known limitations (POC)
