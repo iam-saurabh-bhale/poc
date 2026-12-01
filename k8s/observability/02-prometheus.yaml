@@ -69,8 +69,10 @@ metadata:
   name: prometheus
   namespace: observability
 spec:
+  type: NodePort
   selector:
     app: prometheus
   ports:
     - port: 9090
       targetPort: 9090
+      nodePort: 30003

@@ -77,11 +77,18 @@ lines.)
 
 ## 4. Reach it
 
-`web` and `agent` are `NodePort` Services (30000 and 30001) — reachable at
-`http://<any-node-IP>:30000` / `:30001`, if your nodes are network-reachable and their security
-group allows that port. `grafana` and `prometheus` are still plain `ClusterIP` (no assumption
-you want those exposed) — use port-forward for those, or for `web`/`agent` too if you'd rather
-not open a NodePort:
+All four are `NodePort` Services — reachable at `http://<any-node-IP>:<nodePort>`, if your nodes
+are network-reachable and their security group allows the port in:
+
+| Service | nodePort |
+|---|---|
+| `web` (token-ui) | 30000 |
+| `agent` | 30001 |
+| `grafana` (observability) | 30002 |
+| `prometheus` (observability) | 30003 |
+
+Find a node's IP with `kubectl get nodes -o wide`. Or, if you'd rather not open a NodePort,
+port-forward instead:
 
 ```bash
 kubectl port-forward -n token-ui svc/web 3000:3000
@@ -92,8 +99,6 @@ kubectl port-forward -n observability svc/prometheus 9090:9090
 
 Then: http://localhost:3000 (app), http://localhost:3300 (agent chat), http://localhost:3001
 (Grafana), http://localhost:9090 (Prometheus) — same URLs as the Docker Compose setup.
-
-To find a node's IP for the NodePort route: `kubectl get nodes -o wide`.
 
 ## Notes
 
