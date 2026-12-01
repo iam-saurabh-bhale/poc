@@ -99,6 +99,9 @@ model Call {
   createdAt     DateTime   @default(now())
 
   @@index([accessKeyId, createdAt])
+  // For the retention sweep's cross-key "older than N days" delete —
+  // the index above leads with accessKeyId, no help for that scan.
+  @@index([createdAt])
 }
 
 // An aggregated timeseries value, written alongside each Call so the
@@ -112,6 +115,7 @@ model Metric {
   timestamp   DateTime  @default(now())
 
   @@index([accessKeyId, name, timestamp])
+  @@index([timestamp])
 }
 
 // A monitoring rule a non-technical owner configured via the form-based
@@ -149,4 +153,6 @@ model Alert {
   resolvedAt  DateTime?
 
   @@index([ruleId, status])
+  // For the retention sweep's "resolved and old" delete.
+  @@index([status, resolvedAt])
 }

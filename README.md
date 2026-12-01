@@ -131,6 +131,23 @@ Two levels, either or both:
 Any webhook URL that accepts a JSON POST works, not just Slack's incoming-webhook format — the
 payload is `{"text": "...", "ruleId": "...", "type": "...", "kind": "opened"|"resolved"}`.
 
+## How long data lives in Postgres
+
+`Call` and `Metric` rows (one of each per proxied call) and resolved `Alert`s are deleted by a
+background job once they're older than `DATA_RETENTION_DAYS` (default 30) — open Alerts are kept
+regardless of age, since they represent a still-active issue, not history. `Rule`, `Credential`,
+and `AccessKey` rows are config, not time-series data, and are never pruned.
+
+- Runs once on boot and then every hour (`token-ui/src/lib/retention.ts`, started from
+  `instrumentation.ts`); only logs when it actually deletes something.
+- **Docker Compose:** set `DATA_RETENTION_DAYS` in the repo root's `.env` or `token-ui/.env`,
+  then recreate `web` for the change to take effect.
+- **Kubernetes:** edit `DATA_RETENTION_DAYS` in `k8s/token-ui/02-web.yaml`'s `token-ui-config`
+  ConfigMap and re-apply.
+- It's a hard delete — no export/archival first. If you need the history kept longer for some
+  reason (compliance, analysis), increase `DATA_RETENTION_DAYS` or pull from Grafana/Langfuse
+  instead, which keep their own history independently of this.
+
 ## Run it
 
 ```bash
@@ -191,7 +208,10 @@ npm run dev
   resolves its one Alert
 - `token-ui/src/lib/ruleTypes.ts` — the 10 alert types' labels, example conditions, config
   fields, and defaults (shared by the engine and the `/alerts` form)
-- `token-ui/src/instrumentation.ts` — starts the rules engine's 30s evaluation loop on boot
+- `token-ui/src/lib/retention.ts` — prunes old Call/Metric rows and resolved Alerts (see "How
+  long data lives in Postgres" above)
+- `token-ui/src/instrumentation.ts` — starts the rules engine's 30s loop and the hourly
+  retention sweep on boot
 - `token-ui/prisma/schema.prisma` — Credential, AccessKey, Call, Metric, Rule, Alert
 - `observability/otel-collector-config.yaml` — the Collector's own config, including the
   `basicauth/langfuse` extension that holds the Langfuse keys

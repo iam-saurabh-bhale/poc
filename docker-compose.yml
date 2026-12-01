@@ -31,6 +31,7 @@ services:
       # Org-wide default webhook for new alert Rules that don't set their
       # own (e.g. a Slack incoming-webhook URL) — optional.
       SLACK_WEBHOOK_URL: ${SLACK_WEBHOOK_URL:-}
+      DATA_RETENTION_DAYS: ${DATA_RETENTION_DAYS:-30}
     ports:
       - "3000:3000"
 

@@ -7,6 +7,10 @@ metadata:
   namespace: token-ui
 data:
   OTEL_EXPORTER_OTLP_ENDPOINT: "http://otel-collector.observability.svc.cluster.local:4318"
+  # How long Call/Metric rows and resolved Alerts live before a background
+  # job deletes them (open Alerts are kept regardless of age). Edit and
+  # re-apply this file to change it.
+  DATA_RETENTION_DAYS: "30"
 ---
 apiVersion: apps/v1
 kind: Deployment
