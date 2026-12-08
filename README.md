@@ -3,7 +3,8 @@
 Phases 1 and 2 of the plan in [ARCHITECTURE.md](ARCHITECTURE.md): a credential vault + gateway
 that issues engineers a URL and secret instead of a real AI provider token, captures every
 proxied call's latency, tokens, cost, and errors automatically, and lets a non-technical owner
-configure alerts on any of that from a form.
+configure alerts on any of that from a form. For how the monitoring stack itself is instrumented
+and configured — not just what it shows — see [MONITORING.md](MONITORING.md).
 
 Four folders, one per concern:
 
