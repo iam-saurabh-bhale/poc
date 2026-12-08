@@ -5,11 +5,16 @@ SDK at an issued URL + secret, no other code change, and every call still gets c
 gateway (dashboard, Grafana, Langfuse).
 
 Two ways to use it — a browser chat UI (`server.js`) and a terminal chatbot (`index.js`). Both
-are the same stock `openai` SDK client, just with a different front end.
+share the same dispatcher in `providers.js`, which looks at the issued Base URL to decide how to
+talk to the gateway:
+- URL ends in `/v1` → an OpenAI credential, spoken with the stock `openai` SDK.
+- Otherwise → a Gemini credential, spoken with a plain `fetch` call shaped like Gemini's own
+  `models/<model>:generateContent` REST API (Gemini and OpenAI don't share a wire format, so this
+  can't just reuse the OpenAI SDK — only the *issued URL + secret* pattern is shared).
 
 ## Setup
 
-1. In poc-web, save an OpenAI Credential (`/credentials`) with a real OpenAI API key.
+1. In poc-web, save a Credential (`/credentials`) — OpenAI or Gemini — with a real provider API key.
 2. Issue an Access Key for it (`/access-keys`) — copy the Base URL and Secret from the one-time
    reveal box.
 3. Paste them in — either way works:
@@ -48,6 +53,16 @@ agent> 4
 The Settings panel and `data/config.json` only apply to the web UI — the terminal chatbot
 (`npm run cli`) always reads straight from `.env`.
 
-Neither process ever holds the real OpenAI token — only `GATEWAY_BASE_URL` and `GATEWAY_SECRET`.
+Neither process ever holds the real provider token — only `GATEWAY_BASE_URL` and `GATEWAY_SECRET`.
 Every message you send shows up in poc-web's dashboard and Grafana within seconds, attributed to
 this access key's owner.
+
+## Model names
+
+`GATEWAY_MODEL` (or the Settings panel's Model field) must match the credential's own provider:
+- OpenAI: `gpt-4o`, `gpt-4o-mini` (default), `gpt-3.5-turbo`
+- Gemini: `gemini-1.5-pro`, `gemini-1.5-flash`
+
+(These are the models `token-ui` has cost/context-window data for — see
+`token-ui/src/lib/providers.ts`. Other model names for the same provider still work, just without
+a cost estimate in the dashboard.)

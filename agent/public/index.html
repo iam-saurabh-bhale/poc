@@ -229,7 +229,7 @@
         : "Paste the secret issued by poc-web";
 
       if (configured) {
-        statusEl.textContent = `Talking through the gateway at ${data.baseURL} (model: ${data.model})`;
+        statusEl.textContent = `Talking through the gateway at ${data.baseURL} (model: ${data.model}, provider: ${data.provider})`;
         statusEl.classList.remove("bad");
         input.disabled = false;
         sendBtn.disabled = false;

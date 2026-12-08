@@ -7,7 +7,7 @@ WORKDIR /app
 COPY package.json package-lock.json* ./
 RUN npm install --omit=dev
 
-COPY index.js server.js ./
+COPY index.js server.js providers.js ./
 COPY public ./public
 
 EXPOSE 3300

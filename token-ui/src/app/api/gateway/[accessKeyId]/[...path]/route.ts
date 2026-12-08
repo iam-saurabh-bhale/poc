@@ -132,9 +132,13 @@ async function handle(
 
       const { inputTokens, outputTokens } = adapter.extractUsage(responseJson);
       const costUsd = adapter.estimateCostUsd(model, inputTokens, outputTokens);
-      const errorCode = upstream.ok
+      // Gemini's error body carries a numeric `error.code` (e.g. 404); OpenAI's
+      // is already a string. errorCode is String? in the schema, so coerce
+      // either shape instead of handing Prisma a number.
+      const rawErrorCode = upstream.ok
         ? undefined
         : (responseJson as any)?.error?.code ?? (responseJson as any)?.error?.status;
+      const errorCode = rawErrorCode == null ? undefined : String(rawErrorCode);
 
       await recordOutcome({
         accessKeyId: accessKey.id,
