@@ -91,6 +91,14 @@ owner, and no traffic in 15+ minutes. See
 default contact point only; wire up a real one (e.g. Slack) under Alerting > Contact points if
 you want delivery outside the UI.
 
+The dashboard also has a **"Calls with unknown cost, by model"** panel. `token-ui`'s cost
+estimate only works for models listed in `providers.ts`' hardcoded pricing tables — a call
+through a model that isn't listed (a newly released one, for instance) silently contributes
+nothing to the Cost panel instead of erroring, which undercounts real spend with no visible
+sign. This panel surfaces exactly those calls (`gateway_call_cost_unknown_total`, emitted from
+`token-ui/src/lib/telemetry.ts`), by model name, so an untracked model shows up here instead of
+just vanishing from the budget picture.
+
 ## Where Langfuse is used, and how to update its keys
 
 Langfuse only ever sees **traces** (one per gateway call, for prompt/response inspection) — never
@@ -122,6 +130,35 @@ everything else (the gateway, the Dashboard, Alerts, Prometheus/Grafana) keeps w
 
 *(A real AI provider token — OpenAI/Gemini — is a separate thing, managed in `/credentials`, not
 here; see [ARCHITECTURE.md](ARCHITECTURE.md) for that flow.)*
+
+### How to actually use Langfuse, once keys are set
+
+1. **Confirm traces are arriving.** Send a chat through the agent, then:
+   - Check the Collector isn't erroring: its logs should show no `401`s trying to export traces.
+   - Open your Langfuse project → **Traces**. A new row should appear within a few seconds of
+     the call.
+2. **Read a prompt/response.** Click a trace in the list → in its detail view, click the
+   observation typed **GENERATION** (the actual LLM call, as opposed to wrapper spans) → its
+   **Input**/**Output** panels show the exact prompt sent (system prompt + messages) and the
+   full response text, alongside token counts and Langfuse's own cost estimate. For this
+   project's gateway, a trace usually has exactly one generation, so you land on it almost
+   immediately.
+3. **Other views worth knowing:**
+   - **Sessions** — a multi-turn conversation's traces strung together, if you tag calls with a
+     session id.
+   - **Users** — traces grouped by a user identifier (map this to an access key's `owner` if you
+     want per-engineer views).
+   - **Scores** — quality/eval ratings attached to a trace, manual or automated — tracks response
+     *quality* over time, not just success/failure.
+4. **The habit this project is built around**: Grafana is where you notice something's wrong
+   (an alert fires, a rate spikes); Langfuse is where you go next to see *why* — filter Traces by
+   time range or status, open the failing ones, read the actual prompt/response. See "What's
+   used for which kind of monitoring" above for the full split across all four views.
+
+One independent benefit worth calling out: Langfuse's cost/token figures come from its own
+model-pricing data, not `token-ui`'s hardcoded tables in `providers.ts` — so it won't share the
+same blind spot where a model missing from that table silently shows as unpriced (see the
+"Calls with unknown cost" Grafana panel above for that specific gap).
 
 ## Where to update the Slack (or other) alert webhook
 

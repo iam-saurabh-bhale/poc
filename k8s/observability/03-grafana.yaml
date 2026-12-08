@@ -63,6 +63,8 @@ data:
               severity: warning
             annotations:
               summary: "Gateway error rate is above 20% (same red threshold as the Error rate panel)."
+              __dashboardUid__: "agent-gateway"
+              __panelId__: "3"
 
           - uid: gateway-high-p95-latency
             title: High gateway p95 latency
@@ -92,6 +94,8 @@ data:
               severity: warning
             annotations:
               summary: "p95 latency through the gateway is above 5s for {{ $labels.provider }}."
+              __dashboardUid__: "agent-gateway"
+              __panelId__: "2"
 
           - uid: gateway-auth-failures
             title: Gateway auth failures detected
@@ -121,6 +125,8 @@ data:
               severity: warning
             annotations:
               summary: "Requests are being rejected with a bad or revoked access key secret ({{ $labels.reason }}) — could be a misconfigured client or a leaked/guessed secret."
+              __dashboardUid__: "agent-gateway"
+              __panelId__: "4"
 
           - uid: gateway-hourly-cost-over-budget
             title: Hourly cost over budget, by owner
@@ -152,6 +158,8 @@ data:
               severity: warning
             annotations:
               summary: "{{ $labels.owner }} has spent over $5 through the gateway in the last hour."
+              __dashboardUid__: "agent-gateway"
+              __panelId__: "6"
 
           - uid: gateway-no-traffic
             title: No gateway traffic
@@ -181,6 +189,8 @@ data:
               severity: info
             annotations:
               summary: "No calls have gone through the gateway in 15+ minutes — expected during idle periods, worth checking if it wasn't expected."
+              __dashboardUid__: "agent-gateway"
+              __panelId__: "1"
 ---
 apiVersion: v1
 kind: ConfigMap
@@ -296,6 +306,22 @@ data:
               "datasource": { "type": "prometheus", "uid": "prometheus" },
               "expr": "sum by (owner) (increase(gateway_call_cost_usd_total[1h]))",
               "legendFormat": "{{owner}}"
+            }
+          ]
+        },
+        {
+          "id": 7,
+          "title": "Calls with unknown cost (last 1h), by model",
+          "description": "Calls that consumed tokens but have no $ estimate — the model has no entry in providers.ts' pricing tables. These are NOT included in the Cost panel, so a model showing up here means real spend is being undercounted, not that it's free.",
+          "type": "bargauge",
+          "gridPos": { "h": 8, "w": 6, "x": 0, "y": 16 },
+          "datasource": { "type": "prometheus", "uid": "prometheus" },
+          "fieldConfig": { "defaults": { "unit": "none" }, "overrides": [] },
+          "targets": [
+            {
+              "datasource": { "type": "prometheus", "uid": "prometheus" },
+              "expr": "sum by (model) (increase(gateway_call_cost_unknown_total[1h]))",
+              "legendFormat": "{{model}}"
             }
           ]
         }

@@ -107,6 +107,22 @@
           "legendFormat": "{{owner}}"
         }
       ]
+    },
+    {
+      "id": 7,
+      "title": "Calls with unknown cost (last 1h), by model",
+      "description": "Calls that consumed tokens but have no $ estimate — the model has no entry in providers.ts' pricing tables. These are NOT included in the Cost panel, so a model showing up here means real spend is being undercounted, not that it's free.",
+      "type": "bargauge",
+      "gridPos": { "h": 8, "w": 6, "x": 0, "y": 16 },
+      "datasource": { "type": "prometheus", "uid": "prometheus" },
+      "fieldConfig": { "defaults": { "unit": "none" }, "overrides": [] },
+      "targets": [
+        {
+          "datasource": { "type": "prometheus", "uid": "prometheus" },
+          "expr": "sum by (model) (increase(gateway_call_cost_unknown_total[1h]))",
+          "legendFormat": "{{model}}"
+        }
+      ]
     }
   ]
 }

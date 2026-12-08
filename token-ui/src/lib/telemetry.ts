@@ -60,6 +60,14 @@ const tokensTotal = meter.createCounter("gateway_call_tokens_total", {
 const costTotal = meter.createCounter("gateway_call_cost_usd_total", {
   description: "Estimated $ cost of calls through the gateway",
 });
+// Tracks calls that consumed tokens but have no cost estimate at all,
+// because the model has no entry in providers.ts' pricing tables (e.g.
+// a newly released or renamed model). Without this, such calls just
+// vanish from cost_usd sums instead of reading as "unknown" — silently
+// undercounting spend rather than flagging the gap.
+const unpricedCallsTotal = meter.createCounter("gateway_call_cost_unknown_total", {
+  description: "Calls that consumed tokens but have no cost estimate (model missing from the pricing table)",
+});
 const errorsTotal = meter.createCounter("gateway_call_errors_total", {
   description: "Proxied calls that ended in an error",
 });
@@ -70,6 +78,7 @@ const authFailuresTotal = meter.createCounter("gateway_auth_failures_total", {
 export function recordGatewayCallMetrics(args: {
   owner: string;
   provider: string;
+  model?: string;
   status: "ok" | "error";
   latencyMs: number;
   inputTokens?: number;
@@ -84,7 +93,11 @@ export function recordGatewayCallMetrics(args: {
 
   const tokens = (args.inputTokens ?? 0) + (args.outputTokens ?? 0);
   if (tokens > 0) tokensTotal.add(tokens, attributes);
-  if (args.costUsd != null) costTotal.add(args.costUsd, attributes);
+  if (args.costUsd != null) {
+    costTotal.add(args.costUsd, attributes);
+  } else if (tokens > 0) {
+    unpricedCallsTotal.add(1, { owner: args.owner, provider: args.provider, model: args.model ?? "unknown" });
+  }
   if (args.status === "error") {
     errorsTotal.add(1, { ...attributes, error_code: args.errorCode ?? "unknown" });
   }

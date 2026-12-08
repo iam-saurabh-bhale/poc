@@ -210,6 +210,7 @@ async function recordOutcome(args: {
   recordGatewayCallMetrics({
     owner,
     provider,
+    model: args.model,
     status: args.status,
     latencyMs: args.latencyMs,
     inputTokens: args.inputTokens,
