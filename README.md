@@ -82,6 +82,15 @@ underlying calls — one is built into `token-ui` and needs no setup, the other 
 `observability/` stack running. Langfuse is the only one of the four that needs its own
 account/keys (below); the rest work out of the box.
 
+Grafana also comes with its own provisioned alert rules (independent of `token-ui`'s own
+`/alerts` rules above), one per panel on the Agent Gateway dashboard that's actually
+alert-worthy: high error rate, high p95 latency, auth failures, hourly cost over budget by
+owner, and no traffic in 15+ minutes. See
+[observability/grafana/provisioning/alerting/rules.yml](observability/grafana/provisioning/alerting/rules.yml)
+— view/silence them under Grafana's own **Alerting** section. They fire into Grafana's built-in
+default contact point only; wire up a real one (e.g. Slack) under Alerting > Contact points if
+you want delivery outside the UI.
+
 ## Where Langfuse is used, and how to update its keys
 
 Langfuse only ever sees **traces** (one per gateway call, for prompt/response inspection) — never

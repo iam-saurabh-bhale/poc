@@ -26,6 +26,161 @@ data:
         updateIntervalSeconds: 30
         options:
           path: /var/lib/grafana/dashboards
+  alert-rules.yml: |
+    apiVersion: 1
+
+    groups:
+      - orgId: 1
+        name: Gateway alerts
+        folder: Agent Observability
+        interval: 1m
+        rules:
+          - uid: gateway-high-error-rate
+            title: High gateway error rate
+            condition: C
+            data:
+              - refId: A
+                relativeTimeRange: { from: 900, to: 0 }
+                datasourceUid: prometheus
+                model:
+                  editorMode: code
+                  expr: 100 * sum(rate(gateway_call_errors_total[15m])) / sum(rate(gateway_calls_total[15m]))
+                  instant: true
+                  range: false
+                  refId: A
+              - refId: C
+                datasourceUid: __expr__
+                model:
+                  type: threshold
+                  expression: A
+                  conditions:
+                    - evaluator: { type: gt, params: [20] }
+                  refId: C
+            noDataState: OK
+            execErrState: Error
+            for: 5m
+            labels:
+              severity: warning
+            annotations:
+              summary: "Gateway error rate is above 20% (same red threshold as the Error rate panel)."
+
+          - uid: gateway-high-p95-latency
+            title: High gateway p95 latency
+            condition: C
+            data:
+              - refId: A
+                relativeTimeRange: { from: 300, to: 0 }
+                datasourceUid: prometheus
+                model:
+                  editorMode: code
+                  expr: histogram_quantile(0.95, sum by (le, provider) (rate(gateway_call_latency_milliseconds_bucket[5m])))
+                  instant: true
+                  range: false
+                  refId: A
+              - refId: C
+                datasourceUid: __expr__
+                model:
+                  type: threshold
+                  expression: A
+                  conditions:
+                    - evaluator: { type: gt, params: [5000] }
+                  refId: C
+            noDataState: OK
+            execErrState: Error
+            for: 5m
+            labels:
+              severity: warning
+            annotations:
+              summary: "p95 latency through the gateway is above 5s for {{ $labels.provider }}."
+
+          - uid: gateway-auth-failures
+            title: Gateway auth failures detected
+            condition: C
+            data:
+              - refId: A
+                relativeTimeRange: { from: 300, to: 0 }
+                datasourceUid: prometheus
+                model:
+                  editorMode: code
+                  expr: sum by (reason) (increase(gateway_auth_failures_total[5m]))
+                  instant: true
+                  range: false
+                  refId: A
+              - refId: C
+                datasourceUid: __expr__
+                model:
+                  type: threshold
+                  expression: A
+                  conditions:
+                    - evaluator: { type: gt, params: [0] }
+                  refId: C
+            noDataState: OK
+            execErrState: Error
+            for: 0m
+            labels:
+              severity: warning
+            annotations:
+              summary: "Requests are being rejected with a bad or revoked access key secret ({{ $labels.reason }}) — could be a misconfigured client or a leaked/guessed secret."
+
+          - uid: gateway-hourly-cost-over-budget
+            title: Hourly cost over budget, by owner
+            condition: C
+            data:
+              - refId: A
+                relativeTimeRange: { from: 3600, to: 0 }
+                datasourceUid: prometheus
+                model:
+                  editorMode: code
+                  expr: sum by (owner) (increase(gateway_call_cost_usd_total[1h]))
+                  instant: true
+                  range: false
+                  refId: A
+              - refId: C
+                datasourceUid: __expr__
+                model:
+                  type: threshold
+                  expression: A
+                  conditions:
+                    # Default budget placeholder — tune to whatever your team's
+                    # actual hourly $ budget per owner should be.
+                    - evaluator: { type: gt, params: [5] }
+                  refId: C
+            noDataState: OK
+            execErrState: Error
+            for: 5m
+            labels:
+              severity: warning
+            annotations:
+              summary: "{{ $labels.owner }} has spent over $5 through the gateway in the last hour."
+
+          - uid: gateway-no-traffic
+            title: No gateway traffic
+            condition: C
+            data:
+              - refId: A
+                relativeTimeRange: { from: 900, to: 0 }
+                datasourceUid: prometheus
+                model:
+                  editorMode: code
+                  expr: sum(increase(gateway_calls_total[15m]))
+                  instant: true
+                  range: false
+                  refId: A
+              - refId: C
+                datasourceUid: __expr__
+                model:
+                  type: threshold
+                  expression: A
+                  conditions:
+                    - evaluator: { type: lt, params: [1] }
+                  refId: C
+            noDataState: OK
+            execErrState: Error
+            for: 15m
+            labels:
+              severity: info
+            annotations:
+              summary: "No calls have gone through the gateway in 15+ minutes — expected during idle periods, worth checking if it wasn't expected."
 ---
 apiVersion: v1
 kind: ConfigMap
@@ -184,6 +339,9 @@ spec:
             - name: provisioning
               mountPath: /etc/grafana/provisioning/dashboards/dashboard.yml
               subPath: dashboard-provider.yml
+            - name: provisioning
+              mountPath: /etc/grafana/provisioning/alerting/rules.yml
+              subPath: alert-rules.yml
             - name: dashboards
               mountPath: /var/lib/grafana/dashboards/gateway.json
               subPath: gateway.json
