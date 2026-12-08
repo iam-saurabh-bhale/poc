@@ -123,6 +123,22 @@
           "legendFormat": "{{model}}"
         }
       ]
+    },
+    {
+      "id": 8,
+      "title": "Guardrail flags per minute, by category",
+      "description": "Prompt/response content matched by the gateway's regex-based scan — PII, secret leakage, or prompt-injection patterns. Informational only: the gateway never blocks or alters a call on a match.",
+      "type": "timeseries",
+      "gridPos": { "h": 8, "w": 6, "x": 6, "y": 16 },
+      "datasource": { "type": "prometheus", "uid": "prometheus" },
+      "fieldConfig": { "defaults": { "unit": "none" }, "overrides": [] },
+      "targets": [
+        {
+          "datasource": { "type": "prometheus", "uid": "prometheus" },
+          "expr": "sum by (category) (rate(gateway_guardrail_flags_total[5m]) * 60)",
+          "legendFormat": "{{category}}"
+        }
+      ]
     }
   ]
 }

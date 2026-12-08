@@ -3,7 +3,8 @@ import { SpanStatusCode } from "@opentelemetry/api";
 import { prisma } from "@/lib/prisma";
 import { decryptSecret, secretMatchesHash } from "@/lib/crypto";
 import { PROVIDERS, extractModel, type ProviderName } from "@/lib/providers";
-import { gatewayTracer, recordAuthFailure, recordGatewayCallMetrics } from "@/lib/telemetry";
+import { gatewayTracer, recordAuthFailure, recordGatewayCallMetrics, recordGuardrailFlags } from "@/lib/telemetry";
+import { scanText } from "@/lib/guardrails";
 
 // Every call an engineer's agent makes goes through here. This is the
 // only place credential-swapping and observability capture happen —
@@ -95,6 +96,8 @@ async function handle(
       const model = extractModel(provider, path, requestBodyJson);
       if (model) span.setAttribute("gateway.model", model);
 
+      const requestFlags = scanText(adapter.extractText(requestBodyJson)).map((f) => `request:${f}`);
+
       let upstream: Response;
       try {
         upstream = await fetch(targetUrl, {
@@ -116,6 +119,7 @@ async function handle(
           statusCode: 502,
           latencyMs,
           errorCode: "upstream_unreachable",
+          flags: requestFlags,
         });
         span.setStatus({ code: SpanStatusCode.ERROR, message: "upstream unreachable" });
         return NextResponse.json({ error: "Upstream provider unreachable" }, { status: 502 });
@@ -140,6 +144,9 @@ async function handle(
         : (responseJson as any)?.error?.code ?? (responseJson as any)?.error?.status;
       const errorCode = rawErrorCode == null ? undefined : String(rawErrorCode);
 
+      const responseFlags = scanText(adapter.extractText(responseJson)).map((f) => `response:${f}`);
+      const flags = [...requestFlags, ...responseFlags];
+
       await recordOutcome({
         accessKeyId: accessKey.id,
         owner: accessKey.owner,
@@ -154,6 +161,7 @@ async function handle(
         outputTokens,
         costUsd,
         errorCode,
+        flags,
       });
 
       span.setAttributes({
@@ -161,6 +169,7 @@ async function handle(
         ...(inputTokens != null ? { "gateway.input_tokens": inputTokens } : {}),
         ...(outputTokens != null ? { "gateway.output_tokens": outputTokens } : {}),
         ...(costUsd != null ? { "gateway.cost_usd": costUsd } : {}),
+        ...(flags.length > 0 ? { "gateway.guardrail_flags": flags.join(",") } : {}),
       });
       span.setStatus(upstream.ok ? { code: SpanStatusCode.OK } : { code: SpanStatusCode.ERROR, message: errorCode });
 
@@ -192,10 +201,13 @@ async function recordOutcome(args: {
   outputTokens?: number;
   costUsd?: number;
   errorCode?: string;
+  flags?: string[];
 }) {
   const { accessKeyId, owner, provider, ...callData } = args;
 
-  await prisma.call.create({ data: { accessKeyId, ...callData } });
+  await prisma.call.create({ data: { accessKeyId, ...callData, flags: callData.flags ?? [] } });
+
+  if (args.flags?.length) recordGuardrailFlags({ owner, provider, flags: args.flags });
 
   const metrics: { name: string; value: number }[] = [{ name: "latency_ms", value: args.latencyMs }];
   const totalTokens = (args.inputTokens ?? 0) + (args.outputTokens ?? 0);

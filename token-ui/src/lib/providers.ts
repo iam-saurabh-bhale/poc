@@ -34,6 +34,13 @@ export interface ProviderAdapter {
   extractUsage(body: unknown): { inputTokens?: number; outputTokens?: number };
   /** Best-effort $ cost for a call, given a model name and token counts. */
   estimateCostUsd(model: string | undefined, inputTokens?: number, outputTokens?: number): number | undefined;
+  /** Best-effort plain text of a request or response body, for the guardrail scan. Empty string if unrecognized. */
+  extractText(body: unknown): string;
+}
+
+function partsText(parts: unknown, textKey: string): string {
+  if (!Array.isArray(parts)) return "";
+  return parts.map((p: any) => (typeof p?.[textKey] === "string" ? p[textKey] : "")).join(" ");
 }
 
 const openai: ProviderAdapter = {
@@ -55,6 +62,21 @@ const openai: ProviderAdapter = {
     if (!pricing) return undefined;
     return (inputTokens ?? 0) * pricing.inPerToken + (outputTokens ?? 0) * pricing.outPerToken;
   },
+  extractText(body) {
+    const b = body as any;
+    // Chat Completions request shape: { messages: [{ role, content }] }.
+    // `content` is either a plain string or an array of parts (multimodal).
+    if (Array.isArray(b?.messages)) {
+      return b.messages.map((m: any) => (typeof m?.content === "string" ? m.content : partsText(m?.content, "text"))).join("\n");
+    }
+    // Chat Completions response shape: { choices: [{ message: { content } }] }.
+    if (Array.isArray(b?.choices)) {
+      return b.choices
+        .map((c: any) => (typeof c?.message?.content === "string" ? c.message.content : partsText(c?.message?.content, "text")))
+        .join("\n");
+    }
+    return "";
+  },
 };
 
 const gemini: ProviderAdapter = {
@@ -75,6 +97,18 @@ const gemini: ProviderAdapter = {
     const pricing = GEMINI_PRICING[model];
     if (!pricing) return undefined;
     return (inputTokens ?? 0) * pricing.inPerToken + (outputTokens ?? 0) * pricing.outPerToken;
+  },
+  extractText(body) {
+    const b = body as any;
+    // Request shape: { contents: [{ role, parts: [{ text }] }] }.
+    if (Array.isArray(b?.contents)) {
+      return b.contents.map((c: any) => partsText(c?.parts, "text")).join("\n");
+    }
+    // Response shape: { candidates: [{ content: { parts: [{ text }] } }] }.
+    if (Array.isArray(b?.candidates)) {
+      return b.candidates.map((c: any) => partsText(c?.content?.parts, "text")).join("\n");
+    }
+    return "";
   },
 };
 

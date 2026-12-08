@@ -96,6 +96,11 @@ model Call {
   outputTokens  Int?
   costUsd       Float?
   errorCode     String?
+  // "direction:category:id" strings from the guardrail scan, e.g.
+  // "request:pii:email" — see token-ui/src/lib/guardrails.ts. Empty for
+  // the vast majority of calls; this is an audit trail for the ones that
+  // aren't, so a flagged call can be looked up after the fact.
+  flags         String[]   @default([])
   createdAt     DateTime   @default(now())
 
   @@index([accessKeyId, createdAt])

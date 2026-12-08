@@ -119,15 +119,17 @@ once per gateway call in the gateway route
 | `gateway_call_cost_unknown_total` | Counter | `owner`, `provider`, `model` | A call consumed tokens but has **no** pricing-table entry — added specifically so an unpriced model shows up instead of silently contributing $0 |
 | `gateway_call_errors_total` | Counter | `owner`, `provider`, `status`, `error_code` | Any call where the upstream provider returned a non-2xx |
 | `gateway_auth_failures_total` | Counter | `owner`, `provider`, `reason` (`bad_secret`/`revoked`) | A request is rejected before it ever reaches the provider — these do **not** increment `gateway_calls_total`/`gateway_call_errors_total`, only this one |
+| `gateway_guardrail_flags_total` | Counter | `owner`, `provider`, `direction` (`request`/`response`), `category` (`pii`/`secret_leak`/`prompt_injection`), `signal` (specific pattern id) | A regex/keyword match in [token-ui/src/lib/guardrails.ts](token-ui/src/lib/guardrails.ts) — scanned on every call's prompt and response text, informational only (never blocks the call) |
 
 ## Grafana: dashboards and alerts
 
 One provisioned dashboard, **Agent Gateway** (uid `agent-gateway`,
 [observability/grafana/dashboards/gateway.json](observability/grafana/dashboards/gateway.json)),
-with 7 panels: calls/min by status, p95 latency by provider, error rate, auth failures by reason,
-tokens/min by owner, cost (last 1h) by owner, and calls with unknown cost by model.
+with 8 panels: calls/min by status, p95 latency by provider, error rate, auth failures by reason,
+tokens/min by owner, cost (last 1h) by owner, calls with unknown cost by model, and guardrail flags
+per minute by category.
 
-5 alert rules are provisioned alongside it
+6 alert rules are provisioned alongside it
 ([observability/grafana/provisioning/alerting/rules.yml](observability/grafana/provisioning/alerting/rules.yml)),
 each linked to its matching panel (visible from that panel's **Edit → Alert** tab, not just
 Grafana's standalone Alerting section):
@@ -139,10 +141,29 @@ Grafana's standalone Alerting section):
 | Gateway auth failures detected | any in a 5m window, per reason |
 | Hourly cost over budget, by owner | > $5/hour (placeholder — tune to your real budget) |
 | No gateway traffic | 0 calls in 15m (liveness check) |
+| Guardrail flags detected | any in a 5m window, per category/direction |
 
 They currently fire into Grafana's **built-in default contact point** only (visible in the
 Alerting UI, no external delivery) — wire up a real one (Slack, email, PagerDuty, …) under
 **Alerting → Contact points** if you want notifications outside Grafana itself.
+
+## Guardrail scan (PII, secret leakage, prompt injection)
+
+Every call's prompt and response text is scanned in the gateway route itself
+([token-ui/src/lib/guardrails.ts](token-ui/src/lib/guardrails.ts)) — plain regex/keyword matching,
+no external moderation API call, so it adds no real latency and no third-party dependency:
+
+- **PII**: email addresses, US SSN-shaped strings, credit-card-shaped numbers (Luhn-checked, so a
+  random 16-digit order ID doesn't trip it).
+- **Secret leakage**: OpenAI-shaped (`sk-...`) and AWS-shaped (`AKIA...`) key patterns — catches a
+  credential accidentally pasted into a prompt.
+- **Prompt injection / jailbreak**: a keyword/phrase list ("ignore previous instructions", "reveal
+  your system prompt", "jailbreak", etc.).
+
+A match never blocks or alters the call — it's purely a monitoring signal: it increments
+`gateway_guardrail_flags_total` (feeding the "Guardrail flags per minute" panel and its alert) and
+is recorded as a `"direction:category:id"` string (e.g. `"request:pii:email"`) in the new `Call.flags`
+column, so a flagged call can be looked up after the fact.
 
 ## `token-ui`'s own Dashboard + `/alerts` (the non-Grafana path)
 
@@ -227,3 +248,8 @@ kubectl apply -f k8s/observability/
   "ping this configured model" check that would catch it immediately.
 - **Grafana alerts have no external delivery configured out of the box** — they're visible in
   Grafana's UI only until a real contact point (Slack, etc.) is wired up.
+- **The guardrail scan is regex/keyword-only, not a real classifier** — it catches the exact
+  patterns in [guardrails.ts](token-ui/src/lib/guardrails.ts) and nothing phrased differently (a
+  reworded jailbreak attempt, PII in a non-matching format). Expect both false positives (noisy)
+  and false negatives (missed) — treat it as a cheap tripwire, not a guarantee, and reach for a
+  real moderation/classification API if you need one.

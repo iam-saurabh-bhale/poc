@@ -74,6 +74,9 @@ const errorsTotal = meter.createCounter("gateway_call_errors_total", {
 const authFailuresTotal = meter.createCounter("gateway_auth_failures_total", {
   description: "Requests rejected for a bad or revoked access key secret",
 });
+const guardrailFlagsTotal = meter.createCounter("gateway_guardrail_flags_total", {
+  description: "Request/response content matched by the gateway's regex-based guardrail scan (PII, secret leakage, prompt injection)",
+});
 
 export function recordGatewayCallMetrics(args: {
   owner: string;
@@ -105,4 +108,12 @@ export function recordGatewayCallMetrics(args: {
 
 export function recordAuthFailure(args: { owner: string; provider: string; reason: "bad_secret" | "revoked" }) {
   authFailuresTotal.add(1, { owner: args.owner, provider: args.provider, reason: args.reason });
+}
+
+/** `flags` are "direction:category:id" strings, e.g. "request:pii:email" — see guardrails.ts. */
+export function recordGuardrailFlags(args: { owner: string; provider: string; flags: string[] }) {
+  for (const flag of args.flags) {
+    const [direction, category, signal] = flag.split(":");
+    guardrailFlagsTotal.add(1, { owner: args.owner, provider: args.provider, direction, category, signal });
+  }
 }
