@@ -49,6 +49,39 @@ minikube image load poc-web:local && minikube image load poc-agent:local
 (Postgres, the Collector, Prometheus, and Grafana all pull their public images directly — nothing
 to build for those.)
 
+### minikube without a local image load: Amazon ECR Public
+
+A minikube node has no AWS IAM role, so a pull straight from the private ECR registry above fails
+with `no basic auth credentials` — unlike EKS, there's no credential-free path to a private
+repository. If you'd rather not load images into the node yourself (previous section), push
+them to [Amazon ECR Public](https://docs.aws.amazon.com/AmazonECR/latest/public/what-is-ecr.html)
+instead — a separate, anonymously-pullable registry (`public.ecr.aws`), one-time setup:
+
+```bash
+aws ecr-public create-repository --repository-name poc-web --region us-east-1
+aws ecr-public create-repository --repository-name poc-agent --region us-east-1
+```
+
+Then build and push (replace `<alias>` with the alias AWS assigned your registry, shown in the
+`create-repository` output's `repositoryUri`):
+
+```bash
+aws ecr-public get-login-password --region us-east-1 | docker login --username AWS --password-stdin public.ecr.aws
+
+docker build -t public.ecr.aws/<alias>/poc-web:latest ../token-ui
+docker build -t public.ecr.aws/<alias>/poc-agent:latest ../agent
+docker push public.ecr.aws/<alias>/poc-web:latest
+docker push public.ecr.aws/<alias>/poc-agent:latest
+```
+
+Then point the two Deployments at the public images instead of the private-ECR ones — update the
+`image:` field in `token-ui/02-web.yaml` and `agent/01-agent.yaml` to
+`public.ecr.aws/<alias>/poc-web:latest` / `poc-agent:latest`, and `kubectl apply` them again.
+
+**Note:** anyone with the URL can pull from `public.ecr.aws` — there's no access control on a
+public repository, unlike the private one. Fine for a POC; reconsider before using this path for
+anything with proprietary code baked into the image.
+
 ## 2. Configure secrets/config
 
 ```bash

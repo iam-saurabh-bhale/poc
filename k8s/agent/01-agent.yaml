@@ -29,7 +29,7 @@ spec:
       containers:
         - name: agent
           # Pushed from ../../agent — see k8s/README.md to rebuild/repush.
-          image: 652053589787.dkr.ecr.ap-south-1.amazonaws.com/poc-agent:latest
+          image: public.ecr.aws/p3j3x0v5/poc-agent:latest
           imagePullPolicy: IfNotPresent
           envFrom:
             # Both marked optional: the agent starts fine unconfigured
