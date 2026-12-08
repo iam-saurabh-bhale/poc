@@ -119,7 +119,7 @@ once per gateway call in the gateway route
 | `gateway_call_cost_unknown_total` | Counter | `owner`, `provider`, `model` | A call consumed tokens but has **no** pricing-table entry — added specifically so an unpriced model shows up instead of silently contributing $0 |
 | `gateway_call_errors_total` | Counter | `owner`, `provider`, `status`, `error_code` | Any call where the upstream provider returned a non-2xx |
 | `gateway_auth_failures_total` | Counter | `owner`, `provider`, `reason` (`bad_secret`/`revoked`) | A request is rejected before it ever reaches the provider — these do **not** increment `gateway_calls_total`/`gateway_call_errors_total`, only this one |
-| `gateway_guardrail_flags_total` | Counter | `owner`, `provider`, `direction` (`request`/`response`), `category` (`pii`/`secret_leak`/`prompt_injection`), `signal` (specific pattern id) | A regex/keyword match in [token-ui/src/lib/guardrails.ts](token-ui/src/lib/guardrails.ts) — scanned on every call's prompt and response text, informational only (never blocks the call) |
+| `gateway_guardrail_flags_total` | Counter | `direction` (`request`/`response`), `category` (`pii`/`secret_leak`/`prompt_injection`), `signal` (specific pattern id) | A regex/keyword match in [token-ui/src/lib/guardrails.ts](token-ui/src/lib/guardrails.ts) — scanned on every call's prompt and response text, informational only (never blocks the call). No `owner`/`provider` label (see below) — that detail lives on `Call.flags` instead |
 
 ## Grafana: dashboards and alerts
 
@@ -164,6 +164,18 @@ A match never blocks or alters the call — it's purely a monitoring signal: it 
 `gateway_guardrail_flags_total` (feeding the "Guardrail flags per minute" panel and its alert) and
 is recorded as a `"direction:category:id"` string (e.g. `"request:pii:email"`) in the new `Call.flags`
 column, so a flagged call can be looked up after the fact.
+
+**Why the metric has no `owner`/`provider` label, and why every combination starts at 0:** every
+`(direction, category, signal)` combination this scan can ever produce is pre-registered at a `0`
+count the moment `token-ui` starts (see the loop in
+[token-ui/src/lib/telemetry.ts](token-ui/src/lib/telemetry.ts), driven by `ALL_SIGNALS` in
+`guardrails.ts`). This matters because Prometheus's `rate()`/`increase()` can only detect a
+*change between two samples* — without a pre-existing `0` baseline, a counter's first-ever
+observation already carries its incremented value, so a single, rare flag would be structurally
+invisible to any rate-based query or alert, no matter how the query is written. `owner`/`provider`
+are deliberately left off this metric because pre-registering a baseline for every owner/provider
+pair isn't possible up front (access keys get issued over time) — per-call, per-owner detail is
+exactly what `Call.flags` in Postgres is for instead.
 
 ### Adding your own flagged words or phrases — no coding background needed
 

@@ -5,6 +5,7 @@ import { resourceFromAttributes } from "@opentelemetry/resources";
 import { ATTR_SERVICE_NAME } from "@opentelemetry/semantic-conventions";
 import { NodeTracerProvider, BatchSpanProcessor } from "@opentelemetry/sdk-trace-node";
 import { MeterProvider, PeriodicExportingMetricReader } from "@opentelemetry/sdk-metrics";
+import { ALL_SIGNALS } from "./guardrails";
 
 // Every gateway call is both a trace (for Langfuse-style call/prompt
 // inspection) and a set of metrics (for Grafana-style dashboards and
@@ -77,6 +78,17 @@ const authFailuresTotal = meter.createCounter("gateway_auth_failures_total", {
 const guardrailFlagsTotal = meter.createCounter("gateway_guardrail_flags_total", {
   description: "Request/response content matched by the gateway's regex-based guardrail scan (PII, secret leakage, prompt injection)",
 });
+// Pre-register every known (direction, category, signal) combination at 0, so a single rare flag
+// is actually detectable by a rate()/increase() query — see ALL_SIGNALS' doc comment in
+// guardrails.ts. No owner/provider label here deliberately: with those included, every
+// owner/provider pair would need its own pre-registered baseline, which isn't knowable up front
+// (new access keys get issued over time) — per-call, per-owner detail already lives in Postgres'
+// Call.flags; this metric is only ever queried aggregated by category/direction anyway.
+for (const direction of ["request", "response"] as const) {
+  for (const signal of ALL_SIGNALS) {
+    guardrailFlagsTotal.add(0, { direction, category: signal.category, signal: signal.id });
+  }
+}
 
 export function recordGatewayCallMetrics(args: {
   owner: string;
@@ -111,9 +123,9 @@ export function recordAuthFailure(args: { owner: string; provider: string; reaso
 }
 
 /** `flags` are "direction:category:id" strings, e.g. "request:pii:email" — see guardrails.ts. */
-export function recordGuardrailFlags(args: { owner: string; provider: string; flags: string[] }) {
+export function recordGuardrailFlags(args: { flags: string[] }) {
   for (const flag of args.flags) {
     const [direction, category, signal] = flag.split(":");
-    guardrailFlagsTotal.add(1, { owner: args.owner, provider: args.provider, direction, category, signal });
+    guardrailFlagsTotal.add(1, { direction, category, signal });
   }
 }

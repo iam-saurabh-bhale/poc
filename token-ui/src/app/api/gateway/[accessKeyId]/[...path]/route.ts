@@ -207,7 +207,7 @@ async function recordOutcome(args: {
 
   await prisma.call.create({ data: { accessKeyId, ...callData, flags: callData.flags ?? [] } });
 
-  if (args.flags?.length) recordGuardrailFlags({ owner, provider, flags: args.flags });
+  if (args.flags?.length) recordGuardrailFlags({ flags: args.flags });
 
   const metrics: { name: string; value: number }[] = [{ name: "latency_ms", value: args.latencyMs }];
   const totalTokens = (args.inputTokens ?? 0) + (args.outputTokens ?? 0);

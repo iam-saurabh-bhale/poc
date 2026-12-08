@@ -30,6 +30,18 @@ const PATTERNS: Pattern[] = [
 // string (order IDs, phone numbers) would falsely flag as a card number.
 const CREDIT_CARD_REGEX = /\b(?:\d[ -]?){13,16}\b/g;
 
+/**
+ * Every possible "category:id" this scan can ever produce — used by
+ * telemetry.ts to pre-register each one at a 0 count when the app starts.
+ * Without that, a single rare flag is invisible to Prometheus rate()/
+ * increase() queries: a counter's first-ever sample already carries its
+ * incremented value, with no preceding 0 sample to compare against.
+ */
+export const ALL_SIGNALS: { category: GuardrailCategory; id: string }[] = [
+  ...PATTERNS.map((p) => ({ category: p.category, id: p.id })),
+  { category: "pii", id: "credit_card" },
+];
+
 function luhnValid(digitsOnly: string): boolean {
   let sum = 0;
   let double = false;
