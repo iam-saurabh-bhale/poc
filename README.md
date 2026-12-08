@@ -86,7 +86,7 @@ account/keys (below); the rest work out of the box.
 Grafana also comes with its own provisioned alert rules (independent of `token-ui`'s own
 `/alerts` rules above), one per panel on the Agent Gateway dashboard that's actually
 alert-worthy: high error rate, high p95 latency, auth failures, hourly cost over budget by
-owner, and no traffic in 15+ minutes. See
+owner, no traffic in 15+ minutes, and guardrail flags detected (below). See
 [observability/grafana/provisioning/alerting/rules.yml](observability/grafana/provisioning/alerting/rules.yml)
 — view/silence them under Grafana's own **Alerting** section. They fire into Grafana's built-in
 default contact point only; wire up a real one (e.g. Slack) under Alerting > Contact points if
@@ -99,6 +99,12 @@ nothing to the Cost panel instead of erroring, which undercounts real spend with
 sign. This panel surfaces exactly those calls (`gateway_call_cost_unknown_total`, emitted from
 `token-ui/src/lib/telemetry.ts`), by model name, so an untracked model shows up here instead of
 just vanishing from the budget picture.
+
+Every call's prompt/response text is also scanned for PII, leaked secrets, and prompt-injection
+phrasing — purely a monitoring signal, never blocking a call. See
+[MONITORING.md](MONITORING.md#guardrail-scan-pii-secret-leakage-prompt-injection) for the full
+detail, including how to add your own flagged words/phrases with no coding background, and the
+**"Guardrail flags per minute, by category"** panel/alert that surface a match.
 
 ## Where Langfuse is used, and how to update its keys
 
