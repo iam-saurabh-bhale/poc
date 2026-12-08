@@ -165,6 +165,53 @@ A match never blocks or alters the call — it's purely a monitoring signal: it 
 is recorded as a `"direction:category:id"` string (e.g. `"request:pii:email"`) in the new `Call.flags`
 column, so a flagged call can be looked up after the fact.
 
+### Adding your own flagged words or phrases — no coding background needed
+
+The whole list of things it looks for lives in one place:
+[token-ui/src/lib/guardrails.ts](token-ui/src/lib/guardrails.ts), in a block that starts like this:
+
+```ts
+const PATTERNS: Pattern[] = [
+  { id: "email", category: "pii", regex: /[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}/ },
+  { id: "ssn", category: "pii", regex: /\b\d{3}-\d{2}-\d{4}\b/ },
+  ...
+```
+
+Each line is one thing it watches for. To add your own, copy an existing line, paste it right
+above the closing `];`, and change three things:
+
+1. **`id`** — a short name for your own reference, lowercase with underscores (e.g.
+   `"our_product_codename"`). Must be different from every other `id` already in the list.
+2. **`category`** — must be exactly one of `"pii"`, `"secret_leak"`, or `"prompt_injection"` (pick
+   whichever fits; it only affects how the match is labeled on the dashboard, not the matching
+   itself).
+3. **`regex`** — the word or phrase to watch for, between the two `/` slashes. For a plain word or
+   phrase (no symbols), just type it as-is — you don't need to know regex syntax for this part.
+   Add `i` right after the closing `/` (as the other lines do) so it matches regardless of
+   capitalization.
+
+For example, to flag any mention of an internal project codename:
+
+```ts
+  { id: "our_product_codename", category: "secret_leak", regex: /project nightingale/i },
+```
+
+Things to avoid, since they have special meaning in this kind of pattern and would need escaping
+to use literally: `. * + ? ( ) [ ] { } ^ $ \ |`. If the phrase you want to flag contains any of
+those (say, a product name with a `+` in it), ask an engineer to add that one line for you rather
+than guessing — everything else in this guide is safe to do yourself.
+
+**After saving the file, it still needs to be shipped** — this is a code file, not a live setting,
+so nothing changes until someone rebuilds the `token-ui` image and redeploys it (see
+[k8s/README.md](k8s/README.md) for the exact rebuild/push/rollout commands, or `docker compose up
+-d --build web` for the Docker Compose setup). If that last part isn't something you do yourself,
+hand the edited file to whoever deploys the project — the content change itself needs no further
+review from them, since it only ever adds a monitoring flag and can't break or block anything.
+
+Once it's deployed, matches on your new phrase show up the same way as the built-in ones: in the
+"Guardrail flags per minute, by category" Grafana panel, its alert, and on the `flags` field of
+the matching `Call` row.
+
 ## `token-ui`'s own Dashboard + `/alerts` (the non-Grafana path)
 
 This is the path that needs no `observability/` stack at all — it reads straight from Postgres,
