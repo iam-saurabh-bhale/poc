@@ -58,14 +58,14 @@ async function handle(
       span.setAttributes({ "gateway.owner": accessKey.owner, "gateway.provider": accessKey.credential.provider });
 
       if (accessKey.status !== "active") {
-        recordAuthFailure({ owner: accessKey.owner, provider: accessKey.credential.provider, reason: "revoked" });
+        recordAuthFailure({ reason: "revoked" });
         span.setStatus({ code: SpanStatusCode.ERROR, message: "access key revoked" });
         return NextResponse.json({ error: "This access key has been revoked" }, { status: 403 });
       }
 
       const providedSecret = extractProvidedSecret(req);
       if (!providedSecret || !secretMatchesHash(providedSecret, accessKey.secretHash)) {
-        recordAuthFailure({ owner: accessKey.owner, provider: accessKey.credential.provider, reason: "bad_secret" });
+        recordAuthFailure({ reason: "bad_secret" });
         span.setStatus({ code: SpanStatusCode.ERROR, message: "invalid secret" });
         return NextResponse.json({ error: "Invalid or missing secret" }, { status: 401 });
       }

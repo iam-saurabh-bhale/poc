@@ -75,6 +75,14 @@ const errorsTotal = meter.createCounter("gateway_call_errors_total", {
 const authFailuresTotal = meter.createCounter("gateway_auth_failures_total", {
   description: "Requests rejected for a bad or revoked access key secret",
 });
+// Pre-registered at 0 for the same reason as the guardrail signals below: without a baseline,
+// a single rare auth failure is invisible to a rate()/increase() panel or alert, since the
+// counter's first-ever sample already carries its incremented value. No owner/provider label
+// here either, for the same reason — can't pre-register a baseline per access key issued over
+// time, and this metric is only ever queried aggregated by reason anyway.
+for (const reason of ["bad_secret", "revoked"] as const) {
+  authFailuresTotal.add(0, { reason });
+}
 const guardrailFlagsTotal = meter.createCounter("gateway_guardrail_flags_total", {
   description: "Request/response content matched by the gateway's regex-based guardrail scan (PII, secret leakage, prompt injection)",
 });
@@ -118,8 +126,8 @@ export function recordGatewayCallMetrics(args: {
   }
 }
 
-export function recordAuthFailure(args: { owner: string; provider: string; reason: "bad_secret" | "revoked" }) {
-  authFailuresTotal.add(1, { owner: args.owner, provider: args.provider, reason: args.reason });
+export function recordAuthFailure(args: { reason: "bad_secret" | "revoked" }) {
+  authFailuresTotal.add(1, { reason: args.reason });
 }
 
 /** `flags` are "direction:category:id" strings, e.g. "request:pii:email" — see guardrails.ts. */

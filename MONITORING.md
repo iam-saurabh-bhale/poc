@@ -118,7 +118,7 @@ once per gateway call in the gateway route
 | `gateway_call_cost_usd_total` | Counter | `owner`, `provider`, `status` | Only when the model has a pricing-table entry (see the gap below) |
 | `gateway_call_cost_unknown_total` | Counter | `owner`, `provider`, `model` | A call consumed tokens but has **no** pricing-table entry — added specifically so an unpriced model shows up instead of silently contributing $0 |
 | `gateway_call_errors_total` | Counter | `owner`, `provider`, `status`, `error_code` | Any call where the upstream provider returned a non-2xx |
-| `gateway_auth_failures_total` | Counter | `owner`, `provider`, `reason` (`bad_secret`/`revoked`) | A request is rejected before it ever reaches the provider — these do **not** increment `gateway_calls_total`/`gateway_call_errors_total`, only this one |
+| `gateway_auth_failures_total` | Counter | `reason` (`bad_secret`/`revoked`) | A request is rejected before it ever reaches the provider — these do **not** increment `gateway_calls_total`/`gateway_call_errors_total`, only this one. Pre-registered at 0 for both reasons on startup — same rare-event fix as `gateway_guardrail_flags_total` below, and for the same reason, no `owner`/`provider` label |
 | `gateway_guardrail_flags_total` | Counter | `direction` (`request`/`response`), `category` (`pii`/`secret_leak`/`prompt_injection`), `signal` (specific pattern id) | A regex/keyword match in [token-ui/src/lib/guardrails.ts](token-ui/src/lib/guardrails.ts) — scanned on every call's prompt and response text, informational only (never blocks the call). No `owner`/`provider` label (see below) — that detail lives on `Call.flags` instead |
 
 ## Grafana: dashboards and alerts
